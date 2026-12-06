@@ -1,12 +1,13 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const FL=[['nameBn','Name (Bangla)','নাম (বাংলা)'],['nameEn','Name (English)','নাম (ইংরেজি)'],['nid','NID number','এনআইডি নম্বর'],['brn','Birth reg. number','জন্মনিবন্ধন নম্বর'],['dob','Date of birth','জন্ম তারিখ'],['father','Father','পিতা'],['mother','Mother','মাতা'],['spouse','Spouse','স্বামী/স্ত্রী'],['gender','Gender','লিঙ্গ'],['address','Address','ঠিকানা']];
 const T={dash:['Dashboard','ড্যাশবোর্ড'],newhh:['New Household','নতুন খানা'],scan:['Scanner','স্ক্যানার'],mem:['Members','সদস্য'],ver:['Verification','যাচাই'],exp:['Export','এক্সপোর্ট'],set:['Settings','সেটিংস']};
-const IC={dash:'📊',newhh:'🏠',scan:'📷',mem:'👥',ver:'✅',exp:'⬇️',set:'⚙️'};
+const P={dash:'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',newhh:'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6',scan:'M4 7h3l2-3h6l2 3h3v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',mem:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',ver:'M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4L12 14l-3-3',exp:'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',set:'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'};
+const IC=Object.fromEntries(Object.entries(P).map(([k,d])=>[k,`<svg viewBox="0 0 24 24" width=22 height=22 fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round><path d="${d}"/></svg>`]));
 const TY={nid_front:'NID front',nid_back:'NID back',birth_cert:'Birth certificate',unsupported:'Unsupported / unknown'};
 const QW={blurry:'Blurry — retake sharper',dark:'Poor lighting',glare:'Glare on document',overlapping:'Documents overlap — spread them apart',cut_off:'Document cut off'};
 const ST={verified:'Verified',review:'Needs review',unreadable:'Unreadable'};
 let S={hh:[],cur:null,log:[]},key=null,local=0,view='dash',lang=0,mode='gemini',consent=0,busy='',n=0;
-const cfg={model:'gemini-2.5-flash',ref:new Date().toISOString().slice(0,10),order:FL.map(f=>f[0]),off:[],sep:'n'};
+const cfg={model:'gemini-3.5-flash',auto:1,models:[],ref:new Date().toISOString().slice(0,10),order:FL.map(f=>f[0]),off:[],sep:'n'};
 const id=()=>'i'+ ++n,cur=()=>S.hh.find(h=>h.id==S.cur),allD=()=>S.hh.flatMap(h=>h.docs),allM=()=>S.hh.flatMap(h=>h.mem),any=i=>allD().find(x=>x.id==i)||allM().find(x=>x.id==i);
 const val=(o,k)=>(o.fields||o)[k],nz=s=>String(s||'').toLowerCase().replace(/[\s.,\-]/g,''),lg=t=>{S.log=[new Date().toLocaleTimeString()+' — '+t,...S.log].slice(0,30)};
 const sel=(o,v)=>Object.entries(o).map(([k,l])=>`<option value=${k} ${k==v?'selected':''}>${l}</option>`).join('');
@@ -21,14 +22,19 @@ async function gx(path,opt={},k=key){
  if(!navigator.onLine)throw Error('No internet connection. Reconnect and retry.');
  let r;try{r=await fetch(API+path,{...opt,headers:{'Content-Type':'application/json','x-goog-api-key':k}})}catch{throw Error('Network error — could not reach Google. Retry when online.')}
  if(!r.ok){let m='';try{m=(await r.json()).error.message}catch{}
-  throw Error(r.status==429?'Quota exceeded or rate-limited. Wait a minute or check your Gemini plan.':(r.status==400||r.status==403)&&/key|permission/i.test(m)?'Invalid, expired or restricted API key.':'Gemini error '+r.status+': '+m.slice(0,160))}
+  const er=Error(r.status==429?'Quota exceeded or rate-limited. Wait a minute or check your Gemini plan.':(r.status==400||r.status==403)&&/key|permission/i.test(m)?'Invalid, expired or restricted API key.':r.status==404?'This model is not available to your key. Choose another in Settings → Gemini model.':'Gemini error '+r.status+': '+m.slice(0,160));er.code=r.status;throw er}
  return r.json()}
 const setMsg=(t,e)=>{const x=$('#am');x.textContent=t;x.className=e?'er':''};
 async function connect(){const k=$('#k').value.trim();if(!k)return setMsg('Enter your API key.',1);setMsg('⏳ Validating…');
- try{await gx('models?pageSize=1',{},k);key=k;render()}catch(e){setMsg(e.message,1)}}
+ try{const r=await gx('models?pageSize=1000',{},k);key=k;await pickModel(r);render()}catch(e){setMsg(e.message,1)}}
 const PROMPT=`You read Bangladesh identity documents: NID cards (front/back, old and smart layouts) and birth registration certificates (Bangla or English). The image may contain several separate documents: find EVERY one and never merge them. Return JSON only: {"documents":[{"box_2d":[ymin,xmin,ymax,xmax] normalized 0-1000 around that document,"rotation":clockwise degrees (0/90/180/270) needed to make it upright,"type":"nid_front|nid_back|birth_cert|unsupported","quality":"good|blurry|dark|glare|overlapping|cut_off","fields":{"nameBn","nameEn","nid","brn","dob","father","mother","spouse","gender","address"},"confidence":{same keys, 0 to 1}}]}. Rules: copy text exactly as printed and keep Bangla spelling; never guess or invent: use null for anything missing or unreadable (confidence 0). Write ID numbers with ASCII digits only, digit for digit. dob as YYYY-MM-DD only if unambiguous, otherwise exactly as printed. gender only if printed on the document. Fill only fields that appear on that document.`;
-async function ai(src){
- const r=await gx(`models/${cfg.model}:generateContent`,{method:'POST',body:JSON.stringify({contents:[{parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:src.split(',')[1]}}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})});
+async function pickModel(r){try{r=r||await gx('models?pageSize=1000');
+ const L=(r.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/^models\/gemini-\d.*flash/.test(m.name)&&!/image|tts|live|audio|embed|robotics|computer|native|exp|custom/.test(m.name)).map(m=>m.name.slice(7));
+ const sc=n=>parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)[1])*100-(/lite/.test(n)?30:0)-(/preview/.test(n)?5:0);
+ L.sort((a,b)=>sc(b)-sc(a));cfg.models=L;if(L.length&&(cfg.auto||!L.includes(cfg.model)))cfg.model=L[0]}catch{}}
+async function ai(src,t=1){try{return await ai0(src)}catch(e){if(e.code==404&&t){const m=cfg.model;cfg.auto=1;await pickModel();if(cfg.model!=m)return ai(src,0)}throw e}}
+async function ai0(src){
+ const r=await gx(`models/${cfg.model}:generateContent`,{method:'POST',body:JSON.stringify({contents:[{parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:src.split(',')[1]}}]}],generationConfig:{responseMimeType:'application/json'}})});
  const t=(r.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
  if(!t)throw Error('Gemini returned nothing (image may be blocked). Try a clearer photo.');
  let j;try{j=JSON.parse(t.replace(/```json|```/g,''))}catch{throw Error('Could not read Gemini response. Retry.')}
@@ -79,20 +85,19 @@ const noh=()=>'<div class=card>Select or create a household first (Dashboard →
 const vAuth=()=>`<div class=card><h2>Connect Gemini</h2><p>Enter your own Gemini API key (BYOK). It is kept in this tab's memory only — never saved, never logged — and erased on reload or logout. Anyone who can inspect this browser or network could see it, so use a restricted key (HTTP-referrer and API restrictions) on a paid tier for citizen data.</p><label>Gemini API key</label><div class=row><input id=k type=password autocomplete=off style=flex:1><button data-a=tog>👁</button></div><p id=am></p><div class=row><button class=p data-a=connect>Connect Gemini</button><button data-a=local>Use Local OCR only (no key)</button></div></div>`;
 function vDash(){const D=allD(),M=allM(),ok=D.filter(d=>!d.err),
  st=[['Households',S.hh.length],['Members',M.length],['Documents scanned',ok.length],['Awaiting verification',ok.filter(d=>d.status!='verified').length],['Verified profiles',M.filter(m=>m.status=='verified').length],['Failed scans',D.length-ok.length]];
- return `<div class=g>${st.map(([l,v])=>`<div class=card><div class=n>${v}</div>${l}</div>`).join('')}</div><div class=card style=margin-top:12px><h3>Households</h3>${S.hh.map(h=>`<div class=row><b style=flex:1>${esc(h.no)} · ${esc(h.head)||'—'} · ${h.mem.length} members</b><span class="b ${hs(h)=='verified'?'ok':'wr'}">${ST[hs(h)]}</span><button data-a=open data-id=${h.id}>Open</button></div>`).join('')||'No households yet.'}</div><div class=card><h3>Recent activity</h3>${S.log.slice(0,8).map(l=>`<div>${esc(l)}</div>`).join('')||'None yet.'}</div>`}
+ return `${S.hh.length?'':'<div class="card hero"><h2>Welcome 👋</h2><p>Scan NID cards and birth certificates, organise them by household, and copy the details into the census portal with a tap.</p><br><button data-a=nav data-v=newhh>Start first household</button></div>'}<div class=g>${st.map(([l,v])=>`<div class=card><div class=n>${v}</div>${l}</div>`).join('')}</div><div class=card style=margin-top:12px><h3>Households</h3>${S.hh.map(h=>`<div class=row><b style=flex:1>${esc(h.no)} · ${esc(h.head)||'—'} · ${h.mem.length} members</b><span class="b ${hs(h)=='verified'?'ok':'wr'}">${ST[hs(h)]}</span><button data-a=open data-id=${h.id}>Open</button></div>`).join('')||'No households yet.'}</div><div class=card><h3>Recent activity</h3>${S.log.slice(0,8).map(l=>`<div>${esc(l)}</div>`).join('')||'None yet.'}</div>`}
 const vNew=()=>`<div class=card><h2>New household</h2><label>Household number</label><input id=hn value="H-${String(S.hh.length+1).padStart(3,'0')}"><label>Household head name</label><input id=hh><label>Address</label><input id=ha><br><br><button class=p data-a=mkhh>Create household</button><p>Who belongs to the household is your decision under the census rules — nothing is assumed.</p></div>${S.hh.map(h=>`<div class="card row"><b style=flex:1>${esc(h.no)} · ${esc(h.head)||'—'}</b><button data-a=open data-id=${h.id}>Open</button><button class=d data-a=delhh data-id=${h.id}>Delete</button></div>`).join('')}`;
 const acts=d=>`<button data-a=rot data-id=${d.id}>⟳</button><button data-a=rep data-id=${d.id}>↻ Reprocess</button><button class=d data-a=rm data-id=${d.id}>🗑</button>`;
 function vScan(){const h=cur();
- return `<div class=card><h2>Scanner</h2><label>Household</label><select id=hsel><option value="">— choose —</option>${S.hh.map(x=>`<option value=${x.id} ${x.id==S.cur?'selected':''}>${esc(x.no)} · ${esc(x.head)}</option>`).join('')}</select>
- <label><input type=radio name=mode value=gemini ${mode=='gemini'?'checked':''}>Gemini AI — images are sent to Google; finds several documents per photo; best accuracy</label>
- <label><input type=radio name=mode value=ocr ${mode=='ocr'?'checked':''}>Local OCR — images stay on this device; one document per photo; weak on Bangla; only guesses numbers/dates/names</label>
- ${mode=='gemini'?`<label><input type=checkbox id=cons ${consent?'checked':''}>I consent to sending these document images to Google's Gemini API.</label>`:''}<br>
- <div class=row><button class=p data-a=cam>📷 Take photo</button><button data-a=up>🖼 Upload photos</button></div><input id=cam type=file accept="image/*" capture=environment hidden><input id=up type=file accept="image/*" multiple hidden></div>
+ return `<div class=steps><span class="${h?'on':''}">1 Household</span><span class=on>2 Scan</span><span>3 Verify</span><span>4 Export</span></div><div class=card><h2>Scanner</h2><label>Household</label><select id=hsel><option value="">— choose —</option>${S.hh.map(x=>`<option value=${x.id} ${x.id==S.cur?'selected':''}>${esc(x.no)} · ${esc(x.head)}</option>`).join('')}</select>
+ <div class=opts><label class=opt><input type=radio name=mode value=gemini ${mode=='gemini'?'checked':''}><b>Gemini AI</b><small>Images are sent to Google · finds several documents per photo · best accuracy</small></label><label class=opt><input type=radio name=mode value=ocr ${mode=='ocr'?'checked':''}><b>Local OCR</b><small>Stays on this device · one document per photo · weak on Bangla</small></label></div>
+ ${mode=='gemini'?`<label class=consent><input type=checkbox id=cons ${consent?'checked':''}>I consent to sending these document images to Google's Gemini API.</label>`:''}<br>
+ <div class=acts2><button class=p data-a=cam>📷 Take photo</button><button data-a=up>🖼 Upload photos</button></div><input id=cam type=file accept="image/*" capture=environment hidden><input id=up type=file accept="image/*" multiple hidden></div>
  ${h?h.docs.map(d=>`<div class="card row"><img src="${d.img}" style="width:84px;height:64px;object-fit:cover;border-radius:6px"><div style=flex:1><b>${TY[d.type]||'Failed scan'}</b><br>${d.err?`<span class=er>${esc(d.err)}</span>`:ST[d.status]}</div>${acts(d)}</div>`).join(''):noh()}`}
-const ff=o=>FL.map(([k,en,bn])=>{const dd=!!o.fields,v=val(o,k)??'',c=dd?o.conf[k]:null,low=dd&&!o.err&&(v===''||c<.7),a=`data-id=${o.id} data-k=${k}`;
- return `<div class=fld><div><label>${lang?bn:en}${c!=null?` <span class=b>${Math.round(c*100)}%</span>`:''}</label><input class="${low?'low':''}" value="${esc(v)}" ${a}></div><button data-a=cf ${a}>📋</button><button data-a=cl ${a}>✖</button></div>`}).join('');
+const ff=o=>'<div class=fg>'+FL.map(([k,en,bn])=>{const dd=!!o.fields,v=val(o,k)??'',c=dd?o.conf[k]:null,low=dd&&!o.err&&(v===''||c<.7),a=`data-id=${o.id} data-k=${k}`;
+ return `<div class=fld><div><label>${lang?bn:en}${c!=null?` <span class=b>${Math.round(c*100)}%</span>`:''}</label><input class="${low?'low':''}" value="${esc(v)}" ${a}></div><button data-a=cf ${a}>📋</button><button data-a=cl ${a}>✖</button></div>`}).join('')+'</div>';
 function card(d,h){const m=h.mem.find(x=>x.id==d.member),s=m?[]:sug(d,h),dp=dupOf(d),c=m?FL.filter(([k])=>m[k]&&d.fields[k]&&nz(m[k])!=nz(d.fields[k])):[];
- return `<div class=card><img class=t src="${d.img}"><div class=row style=margin:6px><span class=b>${TY[d.type]||'Failed scan'}</span>${d.quality&&d.quality!='good'?`<span class="b wr">${QW[d.quality]||esc(d.quality)}</span>`:''}${dp?'<span class="b er">Possible duplicate document</span>':''}${d.type=='unsupported'?'<span class="b er">Unsupported document</span>':''}</div>
+ return `<div class="card dc"><img class=t src="${d.img}"><div class=row style=margin:6px><span class=b>${TY[d.type]||'Failed scan'}</span>${d.quality&&d.quality!='good'?`<span class="b wr">${QW[d.quality]||esc(d.quality)}</span>`:''}${dp?'<span class="b er">Possible duplicate document</span>':''}${d.type=='unsupported'?'<span class="b er">Unsupported document</span>':''}</div>
  ${d.err?`<p class=er>⚠ ${esc(d.err)}</p>`:''}${d.raw?`<details><summary>OCR text</summary><pre style="white-space:pre-wrap">${esc(d.raw)}</pre></details>`:''}
  ${s.map(x=>`<p>🔗 Possible match: <b>${nm(x.m)}</b> (${x.r.join(', ')}) <button data-a=sok data-id=${d.id} data-m=${x.m.id}>Confirm</button><button data-a=sno data-id=${d.id} data-m=${x.m.id}>Reject</button></p>`).join('')}
  ${c.length?`<p class=er>⚠ Conflicts with member: ${c.map(([k])=>`${k}: “${esc(m[k])}” vs “${esc(d.fields[k])}”`).join('; ')}</p>`:''}
@@ -103,59 +108,4 @@ const vVer=()=>{const h=cur();return h?h.docs.map(d=>card(d,h)).join('')||'<div 
 function vMem(){const h=cur();if(!h)return noh();
  return `<div class=row><h2 style=flex:1>Household ${esc(h.no)} — ${h.mem.length} members</h2><button class=p data-a=addm>＋ Add member</button></div><datalist id=rel>${['Head','Wife','Husband','Son','Daughter','Father','Mother','Brother','Sister','Other relative'].map(r=>`<option>${r}`).join('')}</datalist>`+h.mem.map((m,i)=>`<div class=card><div class=row><b>${i+1}.</b><span class="b ${m.status=='verified'?'ok':'wr'}">${ST[m.status]}</span>${age(m.dob)!=null?`<span class=b>Age ${age(m.dob)}</span>`:''}<span class=b>${dts(m).join(', ')||'no documents'}</span><span style=flex:1></span><button data-a=mv data-id=${m.id} data-dir=-1>↑</button><button data-a=mv data-id=${m.id} data-dir=1>↓</button></div>${ff(m)}<label>Relationship with household head</label><input list=rel value="${esc(m.relation)}" data-id=${m.id} data-k=relation><label>Verification status</label><select data-id=${m.id} data-k=status>${sel(ST,m.status)}</select><div class=row style=margin-top:8px><button data-a=ca data-id=${m.id}>📋 Copy all</button><button class=d data-a=rmm data-id=${m.id}>Remove</button></div></div>`).join('')}
 const vExp=()=>`<div class=card><h2>Export</h2><label>What to export</label><select id=sc><option value=hh>Current household</option><option value=all>All households</option>${allM().map(m=>`<option value=${m.id}>Member: ${nm(m)}</option>`).join('')}</select><label><input type=checkbox id=vo checked>Verified members only</label><p>Document images are never exported. Bangla text is preserved (UTF-8).</p><div class=row><button class=p data-a=exp data-f=xl>Excel CSV</button><button data-a=exp data-f=csv>CSV</button><button data-a=exp data-f=json>JSON</button></div></div>`;
-function exp(f){const sc=$('#sc').value,vo=$('#vo').checked,H=sc=='all'?S.hh:sc=='hh'?S.hh.filter(h=>h.id==S.cur):S.hh.filter(h=>h.mem.some(m=>m.id==sc));
- const R=H.flatMap(h=>h.mem.filter(m=>(sc=='all'||sc=='hh'||m.id==sc)&&(!vo||m.status=='verified')).map(m=>({household_no:h.no,household_head:h.head||'',household_address:h.address||'',relation:m.relation||'',...Object.fromEntries(FL.map(([k])=>[k,m[k]||''])),age:age(m.dob)??'',status:m.status,documents:dts(m).join('; ')})));
- if(!R.length)return toast('Nothing to export — verify members, or untick "verified only"');
- const c=(k,v)=>{v=String(v);if(f=='xl'&&/^(nid|brn)$/.test(k)&&/^\d+$/.test(v))return'="'+v+'"';return/[",\n]/.test(v)||v[0]=='='?'"'+v.replace(/"/g,'""')+'"':v};
- const t=f=='json'?JSON.stringify(R,null,1):(f=='xl'?'\ufeff':'')+[Object.keys(R[0]).join(','),...R.map(r=>Object.keys(r).map(k=>c(k,r[k])).join(','))].join('\r\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:(f=='json'?'application/json':'text/csv')+';charset=utf-8'}));a.download='census-'+new Date().toISOString().slice(0,10)+'.'+(f=='json'?'json':'csv');a.click();lg('Exported '+R.length+' member(s)')}
-const DOC=`<details><summary>Privacy &amp; security</summary><ul><li>All data lives only in this tab's memory. Nothing is saved; reloading erases everything — export first.</li><li>The API key is never stored (no localStorage; sessionStorage would survive reloads but is readable by any script on the page). It is sent only to Google, in a request header.</li><li>Gemini mode uploads document images to Google after your consent. Local OCR uploads no images (it fetches the OCR engine and language data from jsDelivr once).</li><li>Browser-side keys are visible to anyone inspecting this browser or network. For production, put a small backend proxy in front of Gemini that holds the key and checks who is calling, then change <code>API</code> in the code to point at it.</li><li>Free-tier Gemini keys may allow Google to use submitted content to improve its products — use a paid-tier key, and confirm with the census authority that this processing is allowed.</li><li>Never commit real documents or keys to GitHub.</li></ul></details><details><summary>Setup</summary><p>Get a key at aistudio.google.com/apikey. Deploy: upload all files from this folder to a GitHub repo (see README.md) → Settings → Pages → deploy from branch (root).</p></details>`;
-const vSet=()=>`<div class=card><h2>Settings</h2><label>Age reference date</label><input type=date data-cfg=ref value=${cfg.ref}><label>Gemini model</label><input data-cfg=model value="${esc(cfg.model)}"><label>Copy-all separator</label><select data-cfg=sep><option value=n ${cfg.sep=='n'?'selected':''}>New line</option><option value=t ${cfg.sep=='t'?'selected':''}>Tab</option></select><h3>Copy order (match the official form)</h3>${cfg.order.map(k=>`<div class=row><input type=checkbox data-off=${k} ${cfg.off.includes(k)?'':'checked'}><span style=flex:1>${FL.find(f=>f[0]==k)[lang+1]}</span><button data-a=ord data-k=${k} data-dir=-1>↑</button><button data-a=ord data-k=${k} data-dir=1>↓</button></div>`).join('')}</div><div class=card><h3>Privacy &amp; data</h3><div class=row><button class=d data-a=clrhh>Clear current household</button><button class=d data-a=clrall>Clear all session data</button><button class=d data-a=logout>Logout &amp; clear data</button></div></div><div class=card>${DOC}</div>`;
-function render(){
- $('#st').innerHTML=key?'<span class=ok>● Gemini connected</span>':'<span class=wr>● Not connected</span>';$('#dc').hidden=!key;
- if(!key&&!local){$('#m').innerHTML=vAuth();$('nav').hidden=true;return}
- $('nav').hidden=false;$('nav').innerHTML=Object.keys(T).map(k=>`<button data-a=nav data-v=${k} class="${k==view?'on':''}">${IC[k]}<br>${T[k][lang]}</button>`).join('');
- $('#m').innerHTML=(busy?`<div class=card>⏳ ${busy}</div>`:'')+({dash:vDash,newhh:vNew,scan:vScan,mem:vMem,ver:vVer,exp:vExp,set:vSet})[view]()}
-function wipe(full){S={hh:[],cur:null,log:[]};if(full){key=null;local=0;consent=0;mode='gemini';view='dash'}}
-/* ---------- Events ---------- */
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset,h=cur(),o=d.id&&any(d.id);
- switch(d.a){
- case'nav':view=d.v;break;case'lang':lang^=1;break;
- case'theme':{const r=document.documentElement;r.dataset.theme=r.dataset.theme=='dark'?'light':'dark';return}
- case'tog':{const i=$('#k');i.type=i.type=='password'?'text':'password';return}
- case'connect':return connect();case'local':local=1;mode='ocr';break;case'disc':key=null;break;
- case'logout':if(!confirm('Disconnect and erase ALL session data?'))return;wipe(1);break;
- case'mkhh':{const no=$('#hn').value.trim();if(!no)return toast('Enter a household number');const x={id:id(),no,head:$('#hh').value.trim(),address:$('#ha').value.trim(),docs:[],mem:[]};S.hh.push(x);S.cur=x.id;lg('Household '+no+' created');view='scan';break}
- case'open':S.cur=d.id;view='mem';break;
- case'delhh':if(!confirm('Delete this household and its data?'))return;S.hh=S.hh.filter(x=>x.id!=d.id);if(S.cur==d.id)S.cur=null;break;
- case'cam':case'up':$('#'+d.a).click();return;
- case'rot':{const i=await load(o.img);o.img=cv(i,0,0,i.naturalWidth,i.naturalHeight,1600,90);break}
- case'rep':rep(o);return;
- case'rm':S.hh.forEach(x=>x.docs=x.docs.filter(y=>y.id!=d.id));break;
- case'cf':cp(val(o,d.k)||'');return;
- case'cl':(o.fields||o)[d.k]=null;break;
- case'ca':cp(cfg.order.filter(k=>!cfg.off.includes(k)).map(k=>val(o,k)||'').join(cfg.sep=='t'?'\t':'\n'));return;
- case'rst':Object.assign(o.fields,o.orig);break;
- case'mkm':{const m={id:id(),status:'review',relation:''};FL.forEach(([k])=>m[k]=o.fields[k]);h.mem.push(m);o.member=m.id;lg('Member added from a document');break}
- case'sok':assign(d.id,d.m);break;case'sno':o.rej.push(d.m);break;
- case'addm':if(!h)return toast('Select a household first');h.mem.push({id:id(),status:'review',relation:''});lg('Member added');break;
- case'rmm':if(!confirm('Remove this member? Attached documents become unassigned.'))return;h.mem=h.mem.filter(x=>x.id!=d.id);allD().forEach(x=>x.member==d.id&&(x.member=null));break;
- case'mv':{const i=h.mem.indexOf(o),j=i+ +d.dir;if(h.mem[j])[h.mem[i],h.mem[j]]=[h.mem[j],h.mem[i]];break}
- case'exp':exp(d.f);return;
- case'ord':{const i=cfg.order.indexOf(d.k),j=i+ +d.dir;if(cfg.order[j])[cfg.order[i],cfg.order[j]]=[cfg.order[j],cfg.order[i]];break}
- case'clrhh':if(h&&confirm('Clear all members and documents of the current household?')){h.docs=[];h.mem=[];lg('Household cleared')}break;
- case'clrall':if(confirm('Clear ALL households, members and documents?'))wipe(0);break;
- }render()});
-document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
- if(t.id=='cam'||t.id=='up'){const f=[...t.files];t.value='';return run(f)}
- if(d.k){const o=any(d.id);if(!o)return;(d.k=='status'?o:(o.fields||o))[d.k]=t.value.trim()||null;if(t.tagName=='SELECT')render();return}
- if(d.asg){assign(d.asg,t.value);render()}
- else if(d.cfg){cfg[d.cfg]=t.value;render()}
- else if(d.off)cfg.off=t.checked?cfg.off.filter(k=>k!=d.off):[...cfg.off,d.off];
- else if(t.id=='hsel'){S.cur=t.value||null;render()}
- else if(t.name=='mode'){mode=t.value;render()}
- else if(t.id=='cons')consent=t.checked});
-addEventListener('beforeunload',e=>{if(S.hh.length){e.preventDefault();e.returnValue=''}});
-document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
-render();
-if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+function exp(f){const sc=$('#sc').value,vo=$('#vo').checked,H=sc=='all'?S.hh:sc=='hh'?S.hh.filter(h=>h.id==S.cur):S.hh.fil
