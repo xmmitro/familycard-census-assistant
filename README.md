@@ -17,7 +17,7 @@ Frontend-only web app (HTML + CSS + vanilla JS) that helps enumerators read NID 
 2. Google Cloud Console → *APIs & Services → Credentials* → open the key → restrict it: *Websites* = `https://YOUR-NAME.github.io/*`, *API restrictions* = Generative Language API.
 3. Use a paid-tier key for citizen data (free-tier content may be used by Google to improve its products).
 4. Every enumerator uses their own key: open the app, paste the key, press *Connect Gemini*.
-5. If the default model name is rejected, change it in Settings.
+5. The app picks the newest Flash model your key can use (Google retires model names often); change it under Settings → Gemini model.
 
 ## Privacy and security
 - Data and the API key live only in the browser tab's memory. Nothing is written to localStorage, sessionStorage, cookies or the cache. Reloading erases everything, so export first.
